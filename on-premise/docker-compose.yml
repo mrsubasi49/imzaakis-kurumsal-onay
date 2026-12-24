@@ -1,0 +1,37 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: imzaakis
+      POSTGRES_USER: imzaakis
+      POSTGRES_PASSWORD: imzaakis_change_me
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+
+  imzaakis:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      - postgres
+    ports:
+      - "8000:8000"
+    environment:
+      COMPANY_NAME: "Anadolu Endüstri A.Ş."
+      APP_BASE_URL: "http://localhost:8000"
+      DATABASE_URL: "postgresql+psycopg://imzaakis:imzaakis_change_me@postgres:5432/imzaakis"
+      JWT_SECRET: "production-da-mutlaka-degistirin-en-az-32-karakter"
+      STORAGE_DIR: "/app/storage"
+      SMTP_ENABLED: "false"
+      # Gerçek kurumsal SMTP için üstteki satırı "true" yapıp aşağıyı doldurun:
+      # SMTP_HOST: "smtp.sirketiniz.com.tr"
+      # SMTP_PORT: "587"
+      # SMTP_USER: "noreply@sirketiniz.com.tr"
+      # SMTP_PASSWORD: "sifre"
+      # SMTP_FROM: "noreply@sirketiniz.com.tr"
+    volumes:
+      - doc_storage:/app/storage
+
+volumes:
+  pg_data:
+  doc_storage:

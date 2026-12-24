@@ -1,0 +1,210 @@
+rules_version = '2';
+
+// Assumed Data Model:
+// - Collection users/{userId} (ID: Firebase Auth UID):
+//     uid: string (required, immutable, == userId, size <= 128)
+//     fullName: string (required, 1..150)
+//     email: string (required, immutable, lowercase valid email, size <= 180)
+//     title: string (required, size <= 150)
+//     departmentId: string (required, size <= 64)
+//     departmentName: string (required, size <= 120)
+//     role: string (required, immutable on client update, 'USER' | 'ADMIN')
+//     savedSignatureDataUrl: string (required, empty or data:image/png|jpeg|webp base64, size <= 350000)
+//     isActive: bool (required, immutable on client update)
+//     createdAt: string (required, immutable, ISO-8601 UTC timestamp, size 20..40)
+//     updatedAt: string (required, ISO-8601 UTC timestamp, size 20..40)
+// - Collection departments/{deptId}: server-managed corporate departments catalog.
+// - Collection documents/{docId}: server-managed sequential approval workflows and steps.
+// - Collection auditLogs/{logId}: server-managed tamper-proof audit trail.
+// - Collection emailNotifications/{notifId}: server-managed email outbox (tokens redacted when SMTP_SENT).
+// - Server-only collections: guestTokens/{tokenHash}, documentFiles/{docId}, documentFileChunks/{chunkId} (all client access denied).
+//
+// Access Matrix:
+// - users/{userId}: get: owner or active admin; list: active admin; create: owner (role == 'USER', isActive == true, uid == userId, email == authEmail()); update: active owner (immutable uid/email/role/isActive/createdAt); delete: denied.
+// - departments/{deptId}: get/list: authenticated active user or admin; create/update/delete: server-only (Admin SDK).
+// - documents/{docId}: get/list: owner, verified participant email (case-insensitive via .lower()), or active admin; create/update/delete: server-only (Admin SDK).
+// - auditLogs/{logId}: get/list: owner, verified participant email (case-insensitive), or active admin; create/update/delete: server-only (Admin SDK).
+// - emailNotifications/{notifId}: get/list: active admin, verified recipientEmail == authEmail(), or document owner when deliveryMode == 'SIMULATED' ONLY (never co-participants, never SMTP_SENT); create/update/delete: server-only (Admin SDK).
+// - guestTokens, documentFiles, documentFileChunks: all client reads and writes denied (server-only Admin SDK).
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    function hasVerifiedEmail() {
+      return isAuthenticated()
+        && ('email' in request.auth.token)
+        && request.auth.token.email is string
+        && ('email_verified' in request.auth.token)
+        && request.auth.token.email_verified == true;
+    }
+
+    function authEmail() {
+      return request.auth.token.email.lower();
+    }
+
+    function isAdmin() {
+      return hasVerifiedEmail() && (
+        authEmail() == 'mrsubasi49@gmail.com'
+        || (
+          exists(/databases/$(database)/documents/users/$(request.auth.uid))
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('role', 'USER') == 'ADMIN'
+          && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isActive', false) == true
+        )
+      );
+    }
+
+    function isActiveUser() {
+      return isAdmin()
+        || (
+          isAuthenticated()
+          && (
+            !exists(/databases/$(database)/documents/users/$(request.auth.uid))
+            || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isActive', false) == true
+          )
+        );
+    }
+
+    function hasRequiredFields(fields) {
+      return request.resource.data.keys().hasAll(fields);
+    }
+
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    function isValidEmail(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 180
+        && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$");
+    }
+
+    function isValidIsoTimestamp(ts) {
+      return ts is string
+        && ts.size() >= 20
+        && ts.size() <= 40
+        && ts.matches("^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}:[0-9]{2}([.][0-9]+)?(Z|[+-][0-9]{2}:[0-9]{2})$");
+    }
+
+    function isValidSignatureField(sig) {
+      return sig is string
+        && sig.size() <= 350000
+        && (sig == '' || sig.matches("^data:image/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$"));
+    }
+
+    function isValidUserProfile(data) {
+      return hasRequiredFields([
+          'uid', 'fullName', 'email', 'title', 'departmentId', 'departmentName',
+          'role', 'savedSignatureDataUrl', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && hasOnlyAllowedFields([
+          'uid', 'fullName', 'email', 'title', 'departmentId', 'departmentName',
+          'role', 'savedSignatureDataUrl', 'isActive', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
+        && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 150
+        && isValidEmail(data.email)
+        && data.title is string && data.title.size() <= 150
+        && data.departmentId is string && data.departmentId.size() <= 64
+        && data.departmentName is string && data.departmentName.size() <= 120
+        && data.role is string && (data.role == 'USER' || data.role == 'ADMIN')
+        && isValidSignatureField(data.savedSignatureDataUrl)
+        && data.isActive is bool
+        && isValidIsoTimestamp(data.createdAt)
+        && isValidIsoTimestamp(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) || isAdmin();
+      allow list: if isAdmin();
+      allow create: if isOwner(userId)
+        && request.resource.data.uid == userId
+        && request.resource.data.uid == request.auth.uid
+        && hasVerifiedEmail()
+        && request.resource.data.email == authEmail()
+        && request.resource.data.role == 'USER'
+        && request.resource.data.isActive == true
+        && isValidUserProfile(request.resource.data);
+      allow update: if isOwner(userId)
+        && resource != null
+        && resource.data.get('isActive', false) == true
+        && isValidUserProfile(request.resource.data)
+        && areImmutableFieldsUnchanged(['uid', 'email', 'role', 'isActive', 'createdAt']);
+      allow delete: if false;
+    }
+
+    match /departments/{deptId} {
+      allow get, list: if isActiveUser();
+      allow create, update, delete: if false;
+    }
+
+    match /documents/{docId} {
+      allow get: if isAdmin()
+        || (resource != null && isActiveUser() && (
+          ('ownerId' in resource.data && resource.data.ownerId == request.auth.uid)
+          || (hasVerifiedEmail() && 'participantEmails' in resource.data && authEmail() in resource.data.participantEmails)
+        ));
+      allow list: if isAdmin()
+        || (isActiveUser() && (
+          resource.data.ownerId == request.auth.uid
+          || (hasVerifiedEmail() && authEmail() in resource.data.participantEmails)
+        ));
+      allow create, update, delete: if false;
+    }
+
+    match /auditLogs/{logId} {
+      allow get: if isAdmin()
+        || (resource != null && isActiveUser() && (
+          ('ownerId' in resource.data && resource.data.ownerId == request.auth.uid)
+          || (hasVerifiedEmail() && 'participantEmails' in resource.data && authEmail() in resource.data.participantEmails)
+        ));
+      allow list: if isAdmin()
+        || (isActiveUser() && (
+          resource.data.ownerId == request.auth.uid
+          || (hasVerifiedEmail() && authEmail() in resource.data.participantEmails)
+        ));
+      allow create, update, delete: if false;
+    }
+
+    match /emailNotifications/{notifId} {
+      allow get: if isAdmin()
+        || (resource != null && isActiveUser() && hasVerifiedEmail()
+            && 'recipientEmail' in resource.data
+            && resource.data.recipientEmail == authEmail())
+        || (resource != null && isActiveUser()
+            && 'ownerId' in resource.data && resource.data.ownerId == request.auth.uid
+            && 'deliveryMode' in resource.data && resource.data.deliveryMode == 'SIMULATED');
+      allow list: if isAdmin()
+        || (isActiveUser() && hasVerifiedEmail() && resource.data.recipientEmail == authEmail())
+        || (isActiveUser() && resource.data.ownerId == request.auth.uid && resource.data.deliveryMode == 'SIMULATED');
+      allow create, update, delete: if false;
+    }
+
+    match /guestTokens/{tokenHash} {
+      allow read, write: if false;
+    }
+
+    match /documentFiles/{docId} {
+      allow read, write: if false;
+    }
+
+    match /documentFileChunks/{chunkId} {
+      allow read, write: if false;
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}
