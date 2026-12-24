@@ -4,7 +4,7 @@ rules_version = '2';
 // - Collection users/{userId} (ID: Firebase Auth UID):
 //     uid: string (required, immutable, == userId, size <= 128)
 //     fullName: string (required, 1..150)
-//     email: string (required, immutable, lowercase valid email, size <= 180)
+//     email: string (required, immutable, lowercase valid corporate email, size <= 180)
 //     title: string (required, size <= 150)
 //     departmentId: string (required, size <= 64)
 //     departmentName: string (required, size <= 120)
@@ -19,22 +19,23 @@ rules_version = '2';
 // - Collection emailNotifications/{notifId}: server-managed email outbox (tokens redacted when SMTP_SENT).
 // - Server-only collections: guestTokens/{tokenHash}, documentFiles/{docId}, documentFileChunks/{chunkId} (all client access denied).
 //
+// Corporate Access Policy:
+// - Every client-accessible rule requires a verified Firebase Auth email belonging to:
+//   @rmagroup.com, @ford.com, @ford.com.tr, or bootstrap admin mrsubasi49@gmail.com.
+// - External customer Magic Link access is strictly handled server-side via Admin SDK on /api/guest/*.
+//
 // Access Matrix:
-// - users/{userId}: get: owner or active admin; list: active admin; create: owner (role == 'USER', isActive == true, uid == userId, email == authEmail()); update: active owner (immutable uid/email/role/isActive/createdAt); delete: denied.
-// - departments/{deptId}: get/list: authenticated active user or admin; create/update/delete: server-only (Admin SDK).
-// - documents/{docId}: get/list: owner, verified participant email (case-insensitive via .lower()), or active admin; create/update/delete: server-only (Admin SDK).
-// - auditLogs/{logId}: get/list: owner, verified participant email (case-insensitive), or active admin; create/update/delete: server-only (Admin SDK).
-// - emailNotifications/{notifId}: get/list: active admin, verified recipientEmail == authEmail(), or document owner when deliveryMode == 'SIMULATED' ONLY (never co-participants, never SMTP_SENT); create/update/delete: server-only (Admin SDK).
+// - users/{userId}: get: verified corporate owner or active admin; list: active admin; create: verified corporate owner (role == 'USER', isActive == true, uid == userId, email == authEmail()); update: verified active corporate owner (immutable uid/email/role/isActive/createdAt); delete: denied.
+// - departments/{deptId}: get/list: verified active corporate user or admin; create/update/delete: server-only (Admin SDK).
+// - documents/{docId}: get/list: verified active corporate owner, verified corporate participant email (case-insensitive via .lower()), or active admin; create/update/delete: server-only (Admin SDK).
+// - auditLogs/{logId}: get/list: verified active corporate owner, verified corporate participant email (case-insensitive), or active admin; create/update/delete: server-only (Admin SDK).
+// - emailNotifications/{notifId}: get/list: active admin, verified active corporate recipientEmail == authEmail(), or verified active corporate document owner when deliveryMode == 'SIMULATED' ONLY (never co-participants, never SMTP_SENT); create/update/delete: server-only (Admin SDK).
 // - guestTokens, documentFiles, documentFileChunks: all client reads and writes denied (server-only Admin SDK).
 
 service cloud.firestore {
   match /databases/{database}/documents {
     function isAuthenticated() {
       return request.auth != null;
-    }
-
-    function isOwner(userId) {
-      return isAuthenticated() && request.auth.uid == userId;
     }
 
     function hasVerifiedEmail() {
@@ -49,8 +50,26 @@ service cloud.firestore {
       return request.auth.token.email.lower();
     }
 
+    function isAllowedCorporateEmail(email) {
+      return email is string
+        && email.size() >= 5
+        && email.size() <= 180
+        && (
+          email.lower() == 'mrsubasi49@gmail.com'
+          || email.lower().matches("^[a-z0-9._%+-]+@(rmagroup[.]com|ford[.]com|ford[.]com[.]tr)$")
+        );
+    }
+
+    function isCorporateUser() {
+      return hasVerifiedEmail() && isAllowedCorporateEmail(authEmail());
+    }
+
+    function isOwner(userId) {
+      return isCorporateUser() && request.auth.uid == userId;
+    }
+
     function isAdmin() {
-      return hasVerifiedEmail() && (
+      return isCorporateUser() && (
         authEmail() == 'mrsubasi49@gmail.com'
         || (
           exists(/databases/$(database)/documents/users/$(request.auth.uid))
@@ -63,7 +82,7 @@ service cloud.firestore {
     function isActiveUser() {
       return isAdmin()
         || (
-          isAuthenticated()
+          isCorporateUser()
           && (
             !exists(/databases/$(database)/documents/users/$(request.auth.uid))
             || get(/databases/$(database)/documents/users/$(request.auth.uid)).data.get('isActive', false) == true
@@ -83,11 +102,10 @@ service cloud.firestore {
       return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
     }
 
-    function isValidEmail(email) {
+    function isValidCorporateEmailField(email) {
       return email is string
-        && email.size() >= 5
-        && email.size() <= 180
-        && email.matches("^[a-zA-Z0-9._%+-]+@[a-zA-Z0-9.-]+[.][a-zA-Z]{2,}$");
+        && email == email.lower()
+        && isAllowedCorporateEmail(email);
     }
 
     function isValidIsoTimestamp(ts) {
@@ -114,7 +132,7 @@ service cloud.firestore {
         ])
         && data.uid is string && data.uid.size() >= 1 && data.uid.size() <= 128
         && data.fullName is string && data.fullName.size() >= 1 && data.fullName.size() <= 150
-        && isValidEmail(data.email)
+        && isValidCorporateEmailField(data.email)
         && data.title is string && data.title.size() <= 150
         && data.departmentId is string && data.departmentId.size() <= 64
         && data.departmentName is string && data.departmentName.size() <= 120
@@ -131,7 +149,6 @@ service cloud.firestore {
       allow create: if isOwner(userId)
         && request.resource.data.uid == userId
         && request.resource.data.uid == request.auth.uid
-        && hasVerifiedEmail()
         && request.resource.data.email == authEmail()
         && request.resource.data.role == 'USER'
         && request.resource.data.isActive == true
@@ -153,12 +170,12 @@ service cloud.firestore {
       allow get: if isAdmin()
         || (resource != null && isActiveUser() && (
           ('ownerId' in resource.data && resource.data.ownerId == request.auth.uid)
-          || (hasVerifiedEmail() && 'participantEmails' in resource.data && authEmail() in resource.data.participantEmails)
+          || ('participantEmails' in resource.data && authEmail() in resource.data.participantEmails)
         ));
       allow list: if isAdmin()
         || (isActiveUser() && (
           resource.data.ownerId == request.auth.uid
-          || (hasVerifiedEmail() && authEmail() in resource.data.participantEmails)
+          || authEmail() in resource.data.participantEmails
         ));
       allow create, update, delete: if false;
     }
@@ -167,26 +184,26 @@ service cloud.firestore {
       allow get: if isAdmin()
         || (resource != null && isActiveUser() && (
           ('ownerId' in resource.data && resource.data.ownerId == request.auth.uid)
-          || (hasVerifiedEmail() && 'participantEmails' in resource.data && authEmail() in resource.data.participantEmails)
+          || ('participantEmails' in resource.data && authEmail() in resource.data.participantEmails)
         ));
       allow list: if isAdmin()
         || (isActiveUser() && (
           resource.data.ownerId == request.auth.uid
-          || (hasVerifiedEmail() && authEmail() in resource.data.participantEmails)
+          || authEmail() in resource.data.participantEmails
         ));
       allow create, update, delete: if false;
     }
 
     match /emailNotifications/{notifId} {
       allow get: if isAdmin()
-        || (resource != null && isActiveUser() && hasVerifiedEmail()
+        || (resource != null && isActiveUser()
             && 'recipientEmail' in resource.data
             && resource.data.recipientEmail == authEmail())
         || (resource != null && isActiveUser()
             && 'ownerId' in resource.data && resource.data.ownerId == request.auth.uid
             && 'deliveryMode' in resource.data && resource.data.deliveryMode == 'SIMULATED');
       allow list: if isAdmin()
-        || (isActiveUser() && hasVerifiedEmail() && resource.data.recipientEmail == authEmail())
+        || (isActiveUser() && resource.data.recipientEmail == authEmail())
         || (isActiveUser() && resource.data.ownerId == request.auth.uid && resource.data.deliveryMode == 'SIMULATED');
       allow create, update, delete: if false;
     }

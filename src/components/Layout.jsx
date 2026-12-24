@@ -24,9 +24,9 @@ function getInitials(name = '') {
 
 export default function Layout({
   user,
+  unverifiedUser,
   profile,
   stats,
-  onSignIn,
   onSignOut,
   authLoading,
   children,
@@ -84,7 +84,7 @@ export default function Layout({
           </div>
           <div>
             <div className="brand-title">İmzaAkış</div>
-            <div className="brand-sub">Kurumsal Onay Sistemi</div>
+            <div className="brand-sub">RMA Group · Ford</div>
           </div>
           <button
             type="button"
@@ -159,16 +159,25 @@ export default function Layout({
                 Güvenli Çıkış
               </button>
             </>
+          ) : unverifiedUser ? (
+            <button
+              type="button"
+              className="btn btn-ghost-dark btn-sm btn-block"
+              onClick={onSignOut}
+            >
+              <LogOut size={14} />
+              Oturumu Kapat
+            </button>
           ) : (
             <button
-              id="sidebar-google-signin-btn"
+              id="sidebar-corporate-signin-btn"
               type="button"
               className="btn btn-accent btn-sm btn-block"
               disabled={authLoading}
-              onClick={onSignIn}
+              onClick={() => go('/')}
             >
               <LogIn size={14} />
-              Google ile Giriş Yap
+              Kurumsal Giriş
             </button>
           )}
         </div>
@@ -186,7 +195,7 @@ export default function Layout({
               <Menu size={18} />
             </button>
             <span style={{ fontWeight: 600, color: 'var(--ink-800)', fontSize: 13.5 }}>
-              Anadolu Endüstri A.Ş.
+              RMA Group · Ford
             </span>
             <span className="badge badge-neutral" style={{ fontSize: 11 }}>
               Kurumsal Doküman Onay Portalı
@@ -205,16 +214,18 @@ export default function Layout({
                   {stats.pending} doküman onayınızı bekliyor
                 </button>
               )
+            ) : unverifiedUser ? (
+              <span className="badge badge-warning">E-posta Doğrulaması Bekleniyor</span>
             ) : (
               <button
-                id="topbar-google-signin-btn"
+                id="topbar-corporate-signin-btn"
                 type="button"
                 className="btn btn-primary btn-sm"
                 disabled={authLoading}
-                onClick={onSignIn}
+                onClick={() => go('/')}
               >
                 <LogIn size={14} />
-                Google ile Giriş Yap
+                Kurumsal Giriş
               </button>
             )}
           </div>

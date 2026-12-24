@@ -42,7 +42,7 @@ export default function EmailOutboxPage({ user, emails }) {
   if (!user) {
     return (
       <div className="card">
-        <div className="empty-state">Bildirim kutusunu görüntülemek için Google hesabınızla giriş yapın.</div>
+        <div className="empty-state">Bildirim kutusunu görüntülemek için kurumsal hesabınızla giriş yapın.</div>
       </div>
     );
   }

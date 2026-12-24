@@ -10,7 +10,13 @@ from sqlalchemy import or_
 from sqlalchemy.orm import Session, joinedload
 
 from ..auth import get_client_ip, get_current_user
-from ..config import ALLOWED_EXTENSIONS, MAX_UPLOAD_MB, ORIGINALS_DIR, PDFS_DIR
+from ..config import (
+    ALLOWED_EXTENSIONS,
+    MAX_UPLOAD_MB,
+    ORIGINALS_DIR,
+    PDFS_DIR,
+    is_allowed_corporate_email,
+)
 from ..database import get_db
 from ..models import ApprovalStep, Department, Document, EmailNotification, User
 from ..pdf_engine import convert_to_base_pdf, rebuild_document_pdf
@@ -298,6 +304,11 @@ async def create_document(
             approver = db.query(User).filter(User.id == st.approver_user_id, User.is_active == True).first()
             if not approver:
                 raise HTTPException(status_code=404, detail=f"{idx}. adımdaki kullanıcı bulunamadı.")
+            if not is_allowed_corporate_email(approver.email):
+                raise HTTPException(
+                    status_code=400,
+                    detail=f"{idx}. adım (Şirket İçi Onay) için yalnızca @rmagroup.com, @ford.com veya @ford.com.tr kurumsal e-posta adresi kullanılabilir.",
+                )
             dept = None
             if st.department_id:
                 dept = db.query(Department).filter(Department.id == st.department_id).first()

@@ -6,6 +6,7 @@ from fastapi.responses import FileResponse
 from sqlalchemy.orm import Session
 
 from ..auth import create_access_token, get_current_user, verify_password
+from ..config import DOMAIN_ERROR_MESSAGE, is_allowed_corporate_email
 from ..database import get_db
 from ..models import User
 from ..pdf_engine import save_signature_data_url
@@ -31,9 +32,15 @@ def serialize_user(user: User) -> UserOut:
 
 @router.post("/login", response_model=LoginResponse)
 def login(payload: LoginRequest, db: Session = Depends(get_db)):
+    email_norm = payload.email.strip().lower()
+    if not is_allowed_corporate_email(email_norm):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=DOMAIN_ERROR_MESSAGE,
+        )
     user = (
         db.query(User)
-        .filter(User.email == payload.email.strip().lower(), User.is_active == True)
+        .filter(User.email == email_norm, User.is_active == True)
         .first()
     )
     if not user or not verify_password(payload.password, user.password_hash):

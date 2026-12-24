@@ -14,7 +14,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { apiRequest } from '../api';
-import { auth, signInWithGoogle } from '../firebase';
+import { isAllowedCorporateEmail } from '../firebase';
 
 const FALLBACK_DEPTS = [
   { id: 'pln', name: 'Planlama', code: 'PLN' },
@@ -131,6 +131,10 @@ export default function NewDocumentPage({ user, profile, departments }) {
   const handleSubmit = async (e) => {
     e.preventDefault();
     setError('');
+    if (!user) {
+      setError('Yeni onay süreci başlatmak için önce kurumsal hesabınızla (@rmagroup.com, @ford.com veya @ford.com.tr) giriş yapmalısınız.');
+      return;
+    }
     if (!file) {
       setError('Lütfen onay akışına sokulacak doküman dosyasını seçin.');
       return;
@@ -143,18 +147,18 @@ export default function NewDocumentPage({ user, profile, departments }) {
       setError('En az bir onay adımı eklemelisiniz.');
       return;
     }
+    for (let i = 0; i < steps.length; i++) {
+      const st = steps[i];
+      if (st.stepType === 'INTERNAL' && !isAllowedCorporateEmail(st.approverEmail)) {
+        setError(
+          `${i + 1}. adım (Şirket İçi Onay) için yalnızca @rmagroup.com, @ford.com veya @ford.com.tr kurumsal e-posta adresi girilebilir.`
+        );
+        return;
+      }
+    }
 
     setSubmitting(true);
     try {
-      // Deferred sign-in on save if visitor hasn't signed in yet
-      if (!auth.currentUser) {
-        await signInWithGoogle();
-        if (!auth.currentUser) {
-          setSubmitting(false);
-          return;
-        }
-      }
-
       const formData = new FormData();
       formData.append('file', file);
       formData.append('title', title.trim());
@@ -192,6 +196,17 @@ export default function NewDocumentPage({ user, profile, departments }) {
           </p>
         </div>
       </div>
+
+      {!user && (
+        <div className="alert alert-warning" style={{ marginBottom: 18, justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 10 }}>
+          <span>
+            Yeni onay süreci başlatmak için kurumsal hesabınızla (@rmagroup.com, @ford.com, @ford.com.tr) giriş yapmanız gerekir.
+          </span>
+          <button type="button" className="btn btn-primary btn-sm" onClick={() => navigate('/')}>
+            Kurumsal Giriş Ekranına Git
+          </button>
+        </div>
+      )}
 
       {error && (
         <div className="alert alert-error" style={{ marginBottom: 18 }}>
@@ -453,7 +468,7 @@ export default function NewDocumentPage({ user, profile, departments }) {
                             />
                           </div>
                           <div className="form-group">
-                            <label className="form-label">Onay Yetkilisi Google E-postası *</label>
+                            <label className="form-label">Kurumsal E-posta Adresi *</label>
                             <input
                               type="email"
                               className="form-input"
@@ -462,8 +477,23 @@ export default function NewDocumentPage({ user, profile, departments }) {
                               onChange={(e) =>
                                 updateStep(step.uid, { approverEmail: e.target.value, approverUid: '' })
                               }
-                              placeholder="yetkili@gmail.com"
+                              placeholder="ad.soyad@rmagroup.com"
+                              style={
+                                step.approverEmail.includes('@') && !isAllowedCorporateEmail(step.approverEmail)
+                                  ? { borderColor: 'var(--status-danger)' }
+                                  : undefined
+                              }
                             />
+                            <div
+                              className="form-hint"
+                              style={
+                                step.approverEmail.includes('@') && !isAllowedCorporateEmail(step.approverEmail)
+                                  ? { color: 'var(--status-danger)', fontWeight: 500 }
+                                  : undefined
+                              }
+                            >
+                              Şirket içi adımlarda @rmagroup.com, @ford.com veya @ford.com.tr adresi kullanılmalıdır.
+                            </div>
                           </div>
                         </div>
                       </div>
@@ -491,6 +521,9 @@ export default function NewDocumentPage({ user, profile, departments }) {
                               onChange={(e) => updateStep(step.uid, { approverEmail: e.target.value })}
                               placeholder="yetkili@musterifirma.com.tr"
                             />
+                            <div className="form-hint">
+                              Harici müşteri adımı tüm e-posta alan adlarına açıktır (Magic Link ile erişim).
+                            </div>
                           </div>
                         </div>
                         <div className="form-row-2">
@@ -546,15 +579,11 @@ export default function NewDocumentPage({ user, profile, departments }) {
             id="submit-new-document-btn"
             type="submit"
             className="btn btn-primary"
-            disabled={submitting}
+            disabled={submitting || !user}
             style={{ padding: '10px 22px' }}
           >
             <Send size={15} />
-            {submitting
-              ? 'PDF Hazırlanıyor ve Süreç Başlatılıyor...'
-              : user
-              ? 'Onay Sürecini Başlat'
-              : 'Google ile Giriş Yapıp Süreci Başlat'}
+            {submitting ? 'PDF Hazırlanıyor ve Süreç Başlatılıyor...' : 'Onay Sürecini Başlat'}
           </button>
         </div>
       </form>

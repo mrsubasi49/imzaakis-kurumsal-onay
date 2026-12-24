@@ -20,10 +20,21 @@ const firebaseConfig = JSON.parse(
   fs.readFileSync(path.join(__dirname, 'firebase-applet-config.json'), 'utf8')
 );
 
-const COMPANY_NAME = process.env.COMPANY_NAME || 'Anadolu Endüstri A.Ş.';
+const COMPANY_NAME = process.env.COMPANY_NAME || 'RMA Group · Ford Kurumsal Onay';
 const GUEST_TOKEN_EXPIRE_HOURS = Number(process.env.GUEST_TOKEN_EXPIRE_HOURS || 72);
 const CHUNK_SIZE = 550000; // Safe Firestore document size budget (<1 MiB)
 const ALLOWED_EXTS = new Set(['.pdf', '.docx', '.xlsx']);
+const ALLOWED_CORPORATE_DOMAINS = new Set(['rmagroup.com', 'ford.com', 'ford.com.tr']);
+const ADMIN_EXCEPTION_EMAIL = 'mrsubasi49@gmail.com';
+
+function isAllowedCorporateEmail(email) {
+  const norm = String(email || '').trim().toLowerCase();
+  if (!norm || !norm.includes('@')) return false;
+  if (norm === ADMIN_EXCEPTION_EMAIL) return true;
+  const parts = norm.split('@');
+  if (parts.length !== 2 || !parts[0]) return false;
+  return ALLOWED_CORPORATE_DOMAINS.has(parts[1]);
+}
 
 // Initialize Firebase Admin SDK targeting the named Firestore Enterprise database
 const adminApp =
@@ -185,7 +196,7 @@ async function dispatchEmail({
           : undefined,
       });
       await transporter.sendMail({
-        from: process.env.SMTP_FROM || 'noreply@anadoluendustri.com.tr',
+        from: process.env.SMTP_FROM || 'noreply@rmagroup.com',
         to: `${recipientName} <${recipientEmail}>`,
         subject,
         text: bodyText,
@@ -263,13 +274,26 @@ async function requireFirebaseAuth(req, res, next) {
     const bearerToken = authHeader.startsWith('Bearer ') ? authHeader.slice(7).trim() : null;
     const token = bearerToken || (typeof req.query.idToken === 'string' ? req.query.idToken.trim() : null);
     if (!token) {
-      return res.status(401).json({ detail: 'Kimlik doğrulama gereklidir. Lütfen Google hesabınızla giriş yapın.' });
+      return res.status(401).json({ detail: 'Kimlik doğrulama gereklidir. Lütfen kurumsal hesabınızla giriş yapın.' });
     }
     const decoded = await adminAuth.verifyIdToken(token);
+    const email = (decoded.email || '').toLowerCase();
+    if (!isAllowedCorporateEmail(email)) {
+      return res.status(403).json({
+        detail:
+          'Yalnızca @rmagroup.com, @ford.com ve @ford.com.tr kurumsal e-posta adresleriyle erişim sağlanabilir.',
+      });
+    }
+    if (decoded.email_verified !== true) {
+      return res.status(403).json({
+        detail:
+          'Devam etmek için lütfen kurumsal e-posta adresinize gönderilen doğrulama bağlantısını onaylayın.',
+      });
+    }
     req.user = {
       uid: decoded.uid,
-      email: (decoded.email || '').toLowerCase(),
-      name: decoded.name || decoded.email?.split('@')[0] || 'Kullanıcı',
+      email,
+      name: decoded.name || email.split('@')[0] || 'Kullanıcı',
       picture: decoded.picture || '',
     };
     const profSnap = await db.collection('users').doc(decoded.uid).get();
@@ -612,7 +636,8 @@ app.post('/api/bootstrap', requireFirebaseAuth, async (req, res) => {
     let profile;
     if (!profileSnap.exists) {
       const existingAdmins = await db.collection('users').where('role', '==', 'ADMIN').limit(1).get();
-      const assignedRole = existingAdmins.empty ? 'ADMIN' : 'USER';
+      const assignedRole =
+        existingAdmins.empty || req.user.email === ADMIN_EXCEPTION_EMAIL ? 'ADMIN' : 'USER';
       profile = {
         uid: req.user.uid,
         fullName: req.user.name,
@@ -1030,6 +1055,11 @@ app.post('/api/documents', requireFirebaseAuth, upload.single('file'), async (re
       if (s.approverUid) participantUidsSet.add(s.approverUid);
 
       const isExt = s.stepType === 'EXTERNAL_CUSTOMER';
+      if (!isExt && !isAllowedCorporateEmail(email)) {
+        throw new Error(
+          `${idx + 1}. adım (Şirket İçi Onay) için yalnızca @rmagroup.com, @ford.com veya @ford.com.tr kurumsal e-posta adresi girilebilir.`
+        );
+      }
       return {
         stepOrder: idx + 1,
         stepType: isExt ? 'EXTERNAL_CUSTOMER' : 'INTERNAL',
@@ -1353,8 +1383,9 @@ app.post('/api/guest/:rawToken/approve', async (req, res) => {
   try {
     const { tokRef, docRef, docData, step } = await resolveGuestToken(req.params.rawToken);
     const sigDataUrl = req.body.signatureDataUrl || '';
-    if (!sigDataUrl.startsWith('data:image/')) {
-      return res.status(400).json({ detail: 'Lütfen dijital imzanızı tamamlayın.' });
+    const validSigRe = /^data:image\/(png|jpeg|webp);base64,[A-Za-z0-9+/=]+$/;
+    if (!sigDataUrl || sigDataUrl.length > 350000 || !validSigRe.test(sigDataUrl)) {
+      return res.status(400).json({ detail: 'Lütfen geçerli bir dijital imza tamamlayın (maks. 350 KB).' });
     }
 
     await tokRef.update({ used: true, usedAt: nowIso() });

@@ -180,8 +180,9 @@ export default function AdminPage() {
                       required
                       value={uEmail}
                       onChange={(e) => setUEmail(e.target.value)}
-                      placeholder="deniz.aydin@anadoluendustri.com.tr"
+                      placeholder="deniz.aydin@rmagroup.com"
                     />
+                    <div className="form-hint">@rmagroup.com, @ford.com veya @ford.com.tr</div>
                   </div>
                 </div>
                 <div className="form-row-2">

@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
+  AlertCircle,
   ArrowRight,
   CheckCircle2,
   Clock,
@@ -10,14 +11,21 @@ import {
   FileText,
   FolderOpen,
   Globe,
+  KeyRound,
   Lock,
   LogIn,
+  LogOut,
+  MailCheck,
+  RefreshCw,
   Search,
   Send,
+  ShieldCheck,
+  UserPlus,
   XCircle,
 } from 'lucide-react';
 import { DOC_STATUS_TR, formatDateTR } from '../api';
 import { HorizontalStepper } from '../components/Stepper';
+import { DOMAIN_ERROR_MESSAGE, isAllowedCorporateEmail } from '../firebase';
 
 export function canUserActOnDoc(doc, user) {
   if (!user || doc.status !== 'IN_PROGRESS' || doc.isLocked) return false;
@@ -32,18 +40,33 @@ export function canUserActOnDoc(doc, user) {
 
 export default function DashboardPage({
   user,
+  unverifiedUser,
   profile,
   documents,
   docsLoading,
   stats,
   authError,
+  authNotice,
   showOpenInBrowser,
-  onSignIn,
+  onGoogleSignIn,
+  onEmailSignIn,
+  onEmailRegister,
+  onPasswordReset,
+  onResendVerification,
+  onCheckVerification,
+  onSignOut,
   authLoading,
 }) {
   const navigate = useNavigate();
   const [tab, setTab] = useState('pending');
   const [search, setSearch] = useState('');
+
+  // Corporate login / registration form state
+  const [authMode, setAuthMode] = useState('login'); // 'login' | 'register'
+  const [fullName, setFullName] = useState('');
+  const [emailInput, setEmailInput] = useState('');
+  const [passwordInput, setPasswordInput] = useState('');
+  const [localError, setLocalError] = useState('');
 
   const filteredDocs = useMemo(() => {
     if (!user) return [];
@@ -70,110 +93,400 @@ export default function DashboardPage({
     return list;
   }, [documents, tab, search, user]);
 
-  // Public overview screen before sign-in (no login wall blocking render; no unauth Firestore reads)
-  if (!user) {
+  const emailHasAt = emailInput.includes('@');
+  const emailDomainInvalid = emailHasAt && emailInput.trim().length > 4 && !isAllowedCorporateEmail(emailInput);
+
+  const handleAuthSubmit = async (e) => {
+    e.preventDefault();
+    setLocalError('');
+    const norm = emailInput.trim().toLowerCase();
+    if (!isAllowedCorporateEmail(norm)) {
+      setLocalError(DOMAIN_ERROR_MESSAGE);
+      return;
+    }
+    if (passwordInput.length < 6) {
+      setLocalError('Şifreniz en az 6 karakter uzunluğunda olmalıdır.');
+      return;
+    }
+    if (authMode === 'register') {
+      if (fullName.trim().length < 2) {
+        setLocalError('Lütfen adınızı ve soyadınızı girin.');
+        return;
+      }
+      await onEmailRegister(fullName.trim(), norm, passwordInput);
+    } else {
+      await onEmailSignIn(norm, passwordInput);
+    }
+  };
+
+  const handleResetClick = async () => {
+    setLocalError('');
+    const norm = emailInput.trim().toLowerCase();
+    if (!norm || !isAllowedCorporateEmail(norm)) {
+      setLocalError('Şifre sıfırlamak için önce geçerli kurumsal e-posta adresinizi (@rmagroup.com, @ford.com veya @ford.com.tr) girin.');
+      return;
+    }
+    await onPasswordReset(norm);
+  };
+
+  // Waiting for corporate email verification
+  if (!user && unverifiedUser) {
     return (
-      <div style={{ maxWidth: 980, margin: '12px auto 0' }}>
+      <div style={{ maxWidth: 640, margin: '24px auto 0' }}>
         <div className="card" style={{ overflow: 'hidden' }}>
-          <div style={{ background: 'var(--ink-900)', color: '#ffffff', padding: '36px 32px' }}>
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 18 }}>
-              <div className="brand-mark" style={{ width: 42, height: 42 }}>
-                <FileCheck2 size={22} />
+          <div style={{ background: 'var(--ink-900)', color: '#ffffff', padding: '24px 28px' }}>
+            <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
+              <div className="brand-mark" style={{ width: 40, height: 40 }}>
+                <MailCheck size={20} />
               </div>
               <div>
-                <div style={{ fontSize: 18, fontWeight: 700 }}>İmzaAkış</div>
-                <div style={{ fontSize: 12, color: '#94a3b8' }}>Anadolu Endüstri A.Ş. · Kurumsal Onay Portalı</div>
+                <div style={{ fontSize: 17, fontWeight: 700 }}>Kurumsal E-posta Doğrulaması Bekleniyor</div>
+                <div style={{ fontSize: 12, color: '#94a3b8' }}>RMA Group · Ford Kurumsal Onay Portalı</div>
               </div>
             </div>
+          </div>
 
-            <h1 style={{ margin: '0 0 12px', fontSize: 28, lineHeight: 1.24, letterSpacing: '-0.02em' }}>
-              Kurumsal Doküman Onay ve Dijital İmza Platformu
-            </h1>
-            <p style={{ margin: '0 0 24px', color: '#cbd5e1', fontSize: 14.5, maxWidth: 660 }}>
-              Word (.docx), Excel (.xlsx) ve PDF dokümanlarını departmanlarınız ve harici müşterileriniz
-              arasında sıralı olarak onaylatın; her aşamayı dijital imza, tarih damgası ve SHA-256
-              mührüyle güvence altına alın.
+          <div className="card-body" style={{ padding: 28 }}>
+            <p style={{ margin: '0 0 14px', fontSize: 14, color: 'var(--ink-700)', lineHeight: 1.6 }}>
+              <strong className="mono">{unverifiedUser.email}</strong> adresine bir doğrulama bağlantısı gönderildi.
+              Güvenlik gereği onay süreçlerine erişmeden önce kurumsal e-posta kutunuzdaki bağlantıya tıklayarak
+              hesabınızı doğrulamanız gerekmektedir.
             </p>
 
-            <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-              <button
-                id="hero-google-signin-btn"
-                type="button"
-                className="btn btn-accent"
-                disabled={authLoading}
-                onClick={onSignIn}
-                style={{ padding: '11px 22px', fontSize: 14 }}
-              >
-                <LogIn size={16} />
-                {authLoading ? 'Bağlanıyor...' : 'Google ile Giriş Yap'}
-              </button>
-              <button
-                type="button"
-                className="btn btn-ghost-dark"
-                onClick={() => navigate('/yeni')}
-                style={{ padding: '11px 18px' }}
-              >
-                <FilePlus2 size={16} />
-                Yeni Akış Oluştur
-              </button>
-            </div>
-
+            {authNotice && (
+              <div className="alert alert-success" style={{ marginBottom: 14 }}>
+                <CheckCircle2 size={16} style={{ flexShrink: 0 }} />
+                <span>{authNotice}</span>
+              </div>
+            )}
             {authError && (
-              <div className="alert alert-warning" style={{ marginTop: 18, maxWidth: 620 }}>
+              <div className="alert alert-warning" style={{ marginBottom: 14 }}>
+                <AlertCircle size={16} style={{ flexShrink: 0 }} />
                 <span>{authError}</span>
               </div>
             )}
 
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, marginTop: 18 }}>
+              <button
+                id="check-verification-btn"
+                type="button"
+                className="btn btn-primary"
+                disabled={authLoading}
+                onClick={onCheckVerification}
+              >
+                <RefreshCw size={15} />
+                {authLoading ? 'Kontrol Ediliyor...' : 'Doğruladım, Devam Et'}
+              </button>
+              <button
+                id="resend-verification-btn"
+                type="button"
+                className="btn btn-secondary"
+                disabled={authLoading}
+                onClick={onResendVerification}
+              >
+                <Send size={15} />
+                Doğrulama E-postasını Tekrar Gönder
+              </button>
+              <button
+                type="button"
+                className="btn btn-ghost"
+                disabled={authLoading}
+                onClick={onSignOut}
+              >
+                <LogOut size={15} />
+                Çıkış Yap / Farklı Hesap
+              </button>
+            </div>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  // Corporate Sign-In & Portal Overview (no unauth Firestore reads)
+  if (!user) {
+    const displayedError = localError || authError;
+    return (
+      <div style={{ maxWidth: 1040, margin: '10px auto 0' }}>
+        <div
+          className="card"
+          style={{
+            overflow: 'hidden',
+            display: 'grid',
+            gridTemplateColumns: 'repeat(auto-fit, minmax(340px, 1fr))',
+          }}
+        >
+          {/* Left brand & corporate domain policy panel */}
+          <div
+            style={{
+              background: 'var(--ink-900)',
+              color: '#ffffff',
+              padding: '34px 30px',
+              display: 'flex',
+              flexDirection: 'column',
+              justifyContent: 'space-between',
+              gap: 24,
+            }}
+          >
+            <div>
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 20 }}>
+                <div className="brand-mark" style={{ width: 42, height: 42 }}>
+                  <FileCheck2 size={22} />
+                </div>
+                <div>
+                  <div style={{ fontSize: 18, fontWeight: 700 }}>İmzaAkış</div>
+                  <div style={{ fontSize: 12, color: '#94a3b8' }}>RMA Group · Ford Kurumsal Onay Portalı</div>
+                </div>
+              </div>
+
+              <h1 style={{ margin: '0 0 12px', fontSize: 25, lineHeight: 1.25, letterSpacing: '-0.02em' }}>
+                Kurumsal Doküman Onay ve Dijital İmza Platformu
+              </h1>
+              <p style={{ margin: '0 0 22px', color: '#cbd5e1', fontSize: 13.5, lineHeight: 1.6 }}>
+                Word (.docx), Excel (.xlsx) ve PDF dokümanlarını departmanlarınız ve harici müşterileriniz
+                arasında sıralı olarak onaylatın; her aşamayı dijital imza, tarih damgası ve SHA-256
+                mührüyle güvence altına alın.
+              </p>
+
+              <div
+                style={{
+                  background: 'rgba(255,255,255,0.07)',
+                  border: '1px solid rgba(255,255,255,0.14)',
+                  borderRadius: 8,
+                  padding: '12px 14px',
+                  marginBottom: 22,
+                }}
+              >
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    fontSize: 11.5,
+                    fontWeight: 600,
+                    color: '#93c5fd',
+                    textTransform: 'uppercase',
+                    letterSpacing: '0.04em',
+                    marginBottom: 6,
+                  }}
+                >
+                  <ShieldCheck size={14} /> Yetkili Kurumsal Alan Adları
+                </div>
+                <div className="mono" style={{ fontSize: 12.5, color: '#f8fafc', fontWeight: 600 }}>
+                  @rmagroup.com &nbsp;·&nbsp; @ford.com &nbsp;·&nbsp; @ford.com.tr
+                </div>
+                <div style={{ fontSize: 11.5, color: '#94a3b8', marginTop: 4 }}>
+                  Harici müşteriler kayıt olmadan yalnızca kendilerine özel şifreli Magic Link ile imza atar.
+                </div>
+              </div>
+
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+                  <CheckCircle2 size={16} color="#34d399" style={{ flexShrink: 0, marginTop: 2 }} />
+                  <div style={{ fontSize: 12.5, color: '#cbd5e1' }}>
+                    <strong style={{ color: '#ffffff' }}>Otomatik PDF & İmza Tablosu:</strong> Word/Excel
+                    dosyaları otomatik PDF’e çevrilir ve resmi imza tablosu eklenir.
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+                  <Globe size={16} color="#60a5fa" style={{ flexShrink: 0, marginTop: 2 }} />
+                  <div style={{ fontSize: 12.5, color: '#cbd5e1' }}>
+                    <strong style={{ color: '#ffffff' }}>Harici Müşteri Magic Link:</strong> Süreli ve tek
+                    kullanımlık güvenli bağlantıyla sıfır hesaplı müşteri onayı.
+                  </div>
+                </div>
+                <div style={{ display: 'flex', alignItems: 'flex-start', gap: 10 }}>
+                  <Lock size={16} color="#fbbf24" style={{ flexShrink: 0, marginTop: 2 }} />
+                  <div style={{ fontSize: 12.5, color: '#cbd5e1' }}>
+                    <strong style={{ color: '#ffffff' }}>Kilitli Final PDF & Denetim İzi:</strong> Son imzada
+                    SHA-256 mühürlü değiştirilemez final doküman.
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Right corporate login / registration form */}
+          <div style={{ padding: '32px 30px', background: 'var(--bg-surface)' }}>
+            <div className="tab-group" style={{ width: '100%', marginBottom: 20 }}>
+              <button
+                id="auth-tab-login"
+                type="button"
+                className={`tab-btn ${authMode === 'login' ? 'active' : ''}`}
+                style={{ flex: 1, justifyContent: 'center' }}
+                onClick={() => {
+                  setAuthMode('login');
+                  setLocalError('');
+                }}
+              >
+                <LogIn size={14} /> Kurumsal Giriş
+              </button>
+              <button
+                id="auth-tab-register"
+                type="button"
+                className={`tab-btn ${authMode === 'register' ? 'active' : ''}`}
+                style={{ flex: 1, justifyContent: 'center' }}
+                onClick={() => {
+                  setAuthMode('register');
+                  setLocalError('');
+                }}
+              >
+                <UserPlus size={14} /> İlk Kez Kayıt Ol
+              </button>
+            </div>
+
+            <h2 style={{ margin: '0 0 4px', fontSize: 19, color: 'var(--ink-900)' }}>
+              {authMode === 'login' ? 'Kurumsal Hesabınızla Giriş Yapın' : 'Kurumsal Hesap Oluşturun'}
+            </h2>
+            <p style={{ margin: '0 0 18px', fontSize: 13, color: 'var(--ink-500)' }}>
+              {authMode === 'login'
+                ? 'Onay bekleyen dokümanlarınıza ve süreçlerinize erişin.'
+                : 'Şirket e-posta adresinizle kayıt olun; doğrulama bağlantısı adresinize iletilir.'}
+            </p>
+
+            {authNotice && (
+              <div className="alert alert-success" style={{ marginBottom: 14 }}>
+                <CheckCircle2 size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+                <span>{authNotice}</span>
+              </div>
+            )}
+            {displayedError && (
+              <div className="alert alert-error" style={{ marginBottom: 14 }}>
+                <AlertCircle size={16} style={{ flexShrink: 0, marginTop: 1 }} />
+                <span>{displayedError}</span>
+              </div>
+            )}
+
+            <form onSubmit={handleAuthSubmit} className="form-grid" style={{ gap: 14 }}>
+              {authMode === 'register' && (
+                <div className="form-group">
+                  <label className="form-label" htmlFor="auth-fullname-input">
+                    Ad Soyad *
+                  </label>
+                  <input
+                    id="auth-fullname-input"
+                    type="text"
+                    className="form-input"
+                    required
+                    value={fullName}
+                    onChange={(e) => setFullName(e.target.value)}
+                    placeholder="Örn: Ahmet Yılmaz"
+                  />
+                </div>
+              )}
+
+              <div className="form-group">
+                <label className="form-label" htmlFor="auth-email-input">
+                  Kurumsal E-posta Adresi *
+                </label>
+                <input
+                  id="auth-email-input"
+                  type="email"
+                  className="form-input"
+                  required
+                  autoComplete="email"
+                  value={emailInput}
+                  onChange={(e) => {
+                    setEmailInput(e.target.value);
+                    setLocalError('');
+                  }}
+                  placeholder="ad.soyad@rmagroup.com"
+                  style={emailDomainInvalid ? { borderColor: 'var(--status-danger)' } : undefined}
+                />
+                {emailDomainInvalid ? (
+                  <div className="form-hint" style={{ color: 'var(--status-danger)', fontWeight: 500 }}>
+                    Yalnızca @rmagroup.com, @ford.com ve @ford.com.tr adresleri kabul edilir.
+                  </div>
+                ) : (
+                  <div className="form-hint">İzin verilenler: @rmagroup.com, @ford.com, @ford.com.tr</div>
+                )}
+              </div>
+
+              <div className="form-group">
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                  <label className="form-label" htmlFor="auth-password-input" style={{ marginBottom: 0 }}>
+                    Şifre *
+                  </label>
+                  {authMode === 'login' && (
+                    <button
+                      type="button"
+                      className="btn btn-ghost btn-sm"
+                      style={{ padding: '2px 4px', fontSize: 12, color: 'var(--accent-primary)' }}
+                      disabled={authLoading}
+                      onClick={handleResetClick}
+                    >
+                      <KeyRound size={12} /> Şifremi Unuttum
+                    </button>
+                  )}
+                </div>
+                <input
+                  id="auth-password-input"
+                  type="password"
+                  className="form-input"
+                  required
+                  minLength={6}
+                  autoComplete={authMode === 'login' ? 'current-password' : 'new-password'}
+                  value={passwordInput}
+                  onChange={(e) => setPasswordInput(e.target.value)}
+                  placeholder="En az 6 karakter"
+                />
+              </div>
+
+              <button
+                id="corporate-email-submit-btn"
+                type="submit"
+                className="btn btn-primary btn-block"
+                disabled={authLoading || emailDomainInvalid}
+                style={{ padding: '11px 18px', fontSize: 14, marginTop: 2 }}
+              >
+                {authMode === 'login' ? <LogIn size={16} /> : <UserPlus size={16} />}
+                {authLoading
+                  ? 'İşleniyor...'
+                  : authMode === 'login'
+                  ? 'Kurumsal Hesapla Giriş Yap'
+                  : 'Kayıt Ol ve Doğrulama Gönder'}
+              </button>
+            </form>
+
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 10,
+                margin: '20px 0 16px',
+                color: 'var(--ink-400)',
+                fontSize: 12,
+              }}
+            >
+              <div style={{ flex: 1, height: 1, background: 'var(--border-light)' }} />
+              <span>veya</span>
+              <div style={{ flex: 1, height: 1, background: 'var(--border-light)' }} />
+            </div>
+
+            <button
+              id="hero-google-signin-btn"
+              type="button"
+              className="btn btn-secondary btn-block"
+              disabled={authLoading}
+              onClick={onGoogleSignIn}
+              style={{ padding: '10px 16px' }}
+            >
+              <LogIn size={15} />
+              {authLoading ? 'Bağlanıyor...' : 'Google ile Giriş Yap (Kurumsal / Yönetici)'}
+            </button>
+
             {showOpenInBrowser && (
-              <div style={{ marginTop: 14 }}>
+              <div style={{ marginTop: 12, textAlign: 'center' }}>
                 <a
                   href={window.location.href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="btn btn-secondary btn-sm"
+                  className="btn btn-ghost btn-sm"
                 >
                   <ExternalLink size={14} /> Open in Browser to Sign In (Yeni Sekmede Aç)
                 </a>
               </div>
             )}
-          </div>
-
-          <div
-            className="card-body"
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fit, minmax(220px, 1fr))',
-              gap: 16,
-              padding: 26,
-            }}
-          >
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, marginBottom: 6 }}>
-                <CheckCircle2 size={17} color="var(--status-success)" /> Otomatik PDF & İmza Tablosu
-              </div>
-              <p style={{ margin: 0, fontSize: 13, color: 'var(--ink-600)' }}>
-                Yüklenen Word ve Excel dosyaları otomatik PDF’e çevrilir; onaylar kaymadan resmi imza
-                tablosuna işlenir.
-              </p>
-            </div>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, marginBottom: 6 }}>
-                <Globe size={17} color="var(--accent-primary)" /> Harici Müşteri Magic Link
-              </div>
-              <p style={{ margin: 0, fontSize: 13, color: 'var(--ink-600)' }}>
-                Müşteriler sisteme kayıt olmadan kendilerine özel süreli ve tek kullanımlık şifreli
-                bağlantıyla dokümanı imzalar.
-              </p>
-            </div>
-            <div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, fontWeight: 700, marginBottom: 6 }}>
-                <Lock size={17} color="#d97706" /> Kilitli Final PDF & Denetim İzi
-              </div>
-              <p style={{ margin: 0, fontSize: 13, color: 'var(--ink-600)' }}>
-                Son imza tamamlandığında doküman SHA-256 mührüyle kilitlenir, tüm işlem geçmişi eksiksiz
-                kaydedilir.
-              </p>
-            </div>
           </div>
         </div>
       </div>

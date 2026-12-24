@@ -10,7 +10,8 @@
 - **3 Modlu Görsel Dijital İmza:** Çizim (HTML5 Canvas), Yazı Tipi (3 kaligrafik stil) veya Kayıtlı/Yüklenen PNG/JPG imza görseli.
 - **Kilitli Final PDF & SHA-256 Mührü:** Son onay tamamlandığında final PDF değiştirilemez olarak kilitlenir ve kriptografik SHA-256 özeti belgeye işlenir.
 - **Otomatik E-posta Bildirimleri:** İsteğe bağlı kurumsal SMTP (`SMTP_ENABLED=true`, `SMTP_HOST`, `SMTP_USER`, `SMTP_PASSWORD`) ve dahili bildirim kutusu.
-- **Yetkilendirme & Denetim İzi:** Google ile Giriş (Firebase Auth), Firestore veritabanı, Admin departman/kullanıcı yönetimi ve her işlem için zaman damgalı denetim izi.
+- **Kurumsal Alan Adı Kısıtlaması & Yetkilendirme:** Şirket içi girişler ve dahili onay adımları yalnızca `@rmagroup.com`, `@ford.com` ve `@ford.com.tr` kurumsal e-posta adreslerine (ve tanımlı yönetici hesabına) açıktır. Kurumsal E-posta/Şifre (+ e-posta doğrulama) ve Google ile Giriş desteklenir; harici müşteri Magic Link adımları tüm müşteri e-postalarına açıktır.
+- **Denetim İzi & Yönetim:** Firestore veritabanı, 5/5 güvenlik kuralları, Admin departman/kullanıcı yönetimi ve her işlem için zaman damgalı denetim izi. (`on-premise/` klasöründe FastAPI + PostgreSQL/SQLite + Docker sürümü yer alır.)
 
 ## Lokal Çalıştırma
 

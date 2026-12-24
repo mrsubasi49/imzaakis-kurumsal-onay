@@ -86,7 +86,7 @@ export default function AdminPage({ departments }) {
         <div>
           <h1 className="page-title">Sistem Yönetim Paneli</h1>
           <p className="page-subtitle">
-            Departman yapısını ve Google ile giriş yapan şirket kullanıcılarının yetkilerini yönetin.
+            Departman yapısını ve yetkili kurumsal kullanıcıların (@rmagroup.com, @ford.com, @ford.com.tr) rollerini yönetin.
           </p>
         </div>
 

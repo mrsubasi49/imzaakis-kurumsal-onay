@@ -4,6 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session
 
 from ..auth import get_current_user, hash_password, require_admin
+from ..config import DOMAIN_ERROR_MESSAGE, is_allowed_corporate_email
 from ..database import get_db
 from ..models import Department, User
 from ..schemas import (
@@ -104,6 +105,8 @@ def create_user(
     db: Session = Depends(get_db),
 ):
     email_norm = payload.email.strip().lower()
+    if not is_allowed_corporate_email(email_norm):
+        raise HTTPException(status_code=400, detail=DOMAIN_ERROR_MESSAGE)
     if db.query(User).filter(User.email == email_norm).first():
         raise HTTPException(status_code=409, detail="Bu e-posta adresi zaten kayıtlı.")
     if payload.role not in ("ADMIN", "USER"):

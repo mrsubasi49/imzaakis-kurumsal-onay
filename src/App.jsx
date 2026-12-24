@@ -7,10 +7,18 @@ import Layout from './components/Layout';
 import {
   auth,
   db,
+  DOMAIN_ERROR_MESSAGE,
   handleFirestoreError,
+  isAllowedCorporateEmail,
   isEmbeddedPreview,
+  isUserVerifiedForAccess,
   normalizeLocalhostForAuth,
   OperationType,
+  registerWithCorporateEmail,
+  reloadCurrentUser,
+  resendVerificationEmail,
+  sendCorporatePasswordReset,
+  signInWithCorporateEmail,
   signInWithGoogle,
   signOutUser,
 } from './firebase';
@@ -22,6 +30,29 @@ import GuestSignPage from './pages/GuestSignPage';
 import NewDocumentPage from './pages/NewDocumentPage';
 import ProfilePage from './pages/ProfilePage';
 
+function formatAuthError(err) {
+  const code = err?.code || '';
+  if (code === 'auth/invalid-credential' || code === 'auth/wrong-password' || code === 'auth/user-not-found') {
+    return 'Kurumsal e-posta adresi veya şifre hatalı.';
+  }
+  if (code === 'auth/email-already-in-use') {
+    return 'Bu kurumsal e-posta adresiyle zaten kayıtlı bir hesap bulunuyor. Giriş yapabilir veya şifrenizi sıfırlayabilirsiniz.';
+  }
+  if (code === 'auth/weak-password') {
+    return 'Şifreniz en az 6 karakter uzunluğunda olmalıdır.';
+  }
+  if (code === 'auth/invalid-email') {
+    return 'Lütfen geçerli bir kurumsal e-posta adresi girin.';
+  }
+  if (code === 'auth/too-many-requests') {
+    return 'Çok fazla deneme yapıldı. Lütfen birkaç dakika bekleyip tekrar deneyin.';
+  }
+  if (code === 'auth/operation-not-allowed') {
+    return 'Kurumsal E-posta/Şifre ile giriş henüz yönetici tarafından aktifleştirilmemiş. Sistem yöneticisi kimlik doğrulama ayarlarından E-posta/Şifre yöntemini etkinleştirdiğinde hemen kullanılabilir.';
+  }
+  return err?.message || 'Giriş işlemi sırasında bir hata oluştu.';
+}
+
 function ScrollToTop() {
   const { pathname } = useLocation();
   useEffect(() => {
@@ -32,9 +63,12 @@ function ScrollToTop() {
 
 function PortalApp() {
   const [user, setUser] = useState(null);
+  const [unverifiedUser, setUnverifiedUser] = useState(null);
+  const [authSessionTick, setAuthSessionTick] = useState(0);
   const [authReady, setAuthReady] = useState(false);
   const [authLoading, setAuthLoading] = useState(false);
   const [authError, setAuthError] = useState('');
+  const [authNotice, setAuthNotice] = useState('');
   const [showOpenInBrowser, setShowOpenInBrowser] = useState(() => isEmbeddedPreview());
 
   const [profile, setProfile] = useState(null);
@@ -64,21 +98,48 @@ function PortalApp() {
       unsubEmailsB = null;
     };
 
+    const resetPortalData = () => {
+      setProfile(null);
+      setDepartments([]);
+      setDocuments([]);
+      setEmails([]);
+      setDocsLoading(false);
+    };
+
     const unsubAuth = onAuthStateChanged(auth, async (fbUser) => {
       cleanupListeners();
-      setUser(fbUser);
-      setAuthReady(true);
 
       if (!fbUser) {
-        setProfile(null);
-        setDepartments([]);
-        setDocuments([]);
-        setEmails([]);
-        setDocsLoading(false);
+        setUser(null);
+        setUnverifiedUser(null);
+        setAuthReady(true);
+        resetPortalData();
         return;
       }
 
+      if (!isAllowedCorporateEmail(fbUser.email)) {
+        setUser(null);
+        setUnverifiedUser(null);
+        setAuthReady(true);
+        resetPortalData();
+        setAuthError(DOMAIN_ERROR_MESSAGE);
+        signOutUser().catch(() => {});
+        return;
+      }
+
+      if (!isUserVerifiedForAccess(fbUser)) {
+        setUser(null);
+        setUnverifiedUser(fbUser);
+        setAuthReady(true);
+        resetPortalData();
+        return;
+      }
+
+      setUnverifiedUser(null);
+      setUser(fbUser);
+      setAuthReady(true);
       setDocsLoading(true);
+
       try {
         await apiRequest('/api/bootstrap', { method: 'POST' });
       } catch (err) {
@@ -213,10 +274,11 @@ function PortalApp() {
       cleanupListeners();
       unsubAuth();
     };
-  }, []);
+  }, [authSessionTick]);
 
-  const handleSignIn = async () => {
+  const handleGoogleSignIn = async () => {
     setAuthError('');
+    setAuthNotice('');
     setAuthLoading(true);
     try {
       await signInWithGoogle();
@@ -233,14 +295,101 @@ function PortalApp() {
           'Açılır oturum penceresi engellendi veya alan adı henüz yayılıyor. Aşağıdaki bağlantıyla yeni tarayıcı sekmesinde açıp giriş yapabilirsiniz.'
         );
       } else {
-        setAuthError(err?.message || 'Google ile giriş yapılamadı.');
+        setAuthError(formatAuthError(err));
       }
     } finally {
       setAuthLoading(false);
     }
   };
 
+  const handleEmailSignIn = async (email, password) => {
+    setAuthError('');
+    setAuthNotice('');
+    setAuthLoading(true);
+    try {
+      const signedUser = await signInWithCorporateEmail(email, password);
+      if (signedUser && !isUserVerifiedForAccess(signedUser)) {
+        setAuthNotice(
+          'Giriş yapıldı ancak kurumsal e-posta adresiniz henüz doğrulanmamış. Gelen kutunuzdaki doğrulama bağlantısına tıklayın.'
+        );
+      }
+    } catch (err) {
+      setAuthError(formatAuthError(err));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleEmailRegister = async (fullName, email, password) => {
+    setAuthError('');
+    setAuthNotice('');
+    setAuthLoading(true);
+    try {
+      await registerWithCorporateEmail(fullName, email, password);
+      setAuthNotice(
+        'Kurumsal hesabınız oluşturuldu ve doğrulama e-postası gönderildi. Gelen kutunuzdaki bağlantıyı onayladıktan sonra "Doğruladım, Devam Et" butonuna tıklayın.'
+      );
+    } catch (err) {
+      setAuthError(formatAuthError(err));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handlePasswordReset = async (email) => {
+    setAuthError('');
+    setAuthNotice('');
+    setAuthLoading(true);
+    try {
+      await sendCorporatePasswordReset(email);
+      setAuthNotice(
+        'Şifre sıfırlama bağlantısı kurumsal e-posta adresinize gönderildi. Lütfen gelen kutunuzu (ve gereksiz klasörünü) kontrol edin.'
+      );
+    } catch (err) {
+      setAuthError(formatAuthError(err));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleResendVerification = async () => {
+    setAuthError('');
+    setAuthNotice('');
+    setAuthLoading(true);
+    try {
+      await resendVerificationEmail();
+      setAuthNotice('Doğrulama e-postası tekrar gönderildi. Lütfen kurumsal gelen kutunuzu kontrol edin.');
+    } catch (err) {
+      setAuthError(formatAuthError(err));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
+  const handleCheckVerification = async () => {
+    setAuthError('');
+    setAuthNotice('');
+    setAuthLoading(true);
+    try {
+      const refreshed = await reloadCurrentUser();
+      if (refreshed && isUserVerifiedForAccess(refreshed)) {
+        await refreshed.getIdToken(true);
+        setAuthSessionTick((t) => t + 1);
+      } else {
+        setAuthError(
+          'E-posta adresiniz henüz doğrulanmış görünmüyor. Gelen kutunuzdaki doğrulama bağlantısına tıkladıktan sonra tekrar deneyin.'
+        );
+      }
+    } catch (err) {
+      setAuthError(formatAuthError(err));
+    } finally {
+      setAuthLoading(false);
+    }
+  };
+
   const handleSignOut = async () => {
+    setAuthError('');
+    setAuthNotice('');
     await signOutUser();
   };
 
@@ -267,9 +416,9 @@ function PortalApp() {
   return (
     <Layout
       user={user}
+      unverifiedUser={unverifiedUser}
       profile={profile}
       stats={stats}
-      onSignIn={handleSignIn}
       onSignOut={handleSignOut}
       authLoading={authLoading}
     >
@@ -279,13 +428,21 @@ function PortalApp() {
           element={
             <DashboardPage
               user={user}
+              unverifiedUser={unverifiedUser}
               profile={profile}
               documents={documents}
               docsLoading={docsLoading}
               stats={stats}
               authError={authError}
+              authNotice={authNotice}
               showOpenInBrowser={showOpenInBrowser}
-              onSignIn={handleSignIn}
+              onGoogleSignIn={handleGoogleSignIn}
+              onEmailSignIn={handleEmailSignIn}
+              onEmailRegister={handleEmailRegister}
+              onPasswordReset={handlePasswordReset}
+              onResendVerification={handleResendVerification}
+              onCheckVerification={handleCheckVerification}
+              onSignOut={handleSignOut}
               authLoading={authLoading}
             />
           }

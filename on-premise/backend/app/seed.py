@@ -64,14 +64,14 @@ def seed_initial_data(db: Session) -> None:
 
     default_pw = hash_password("Demo123!")
     user_specs = [
-        ("Ahmet Demir", "admin@anadoluendustri.com.tr", "BT ve Sistem Yöneticisi", "ADMIN", "BIM"),
-        ("Zeynep Karahan", "planlama@anadoluendustri.com.tr", "Üretim Planlama Şefi", "USER", "PLN"),
-        ("Mehmet Yılmaz", "uretim@anadoluendustri.com.tr", "Üretim Müdürü", "USER", "URT"),
-        ("Caner Öztürk", "depo@anadoluendustri.com.tr", "Depo ve Lojistik Sorumlusu", "USER", "DPO"),
-        ("Emre Aksoy", "bakim@anadoluendustri.com.tr", "Kıdemli Bakım Mühendisi", "USER", "BKM"),
-        ("Selin Arslan", "kalite@anadoluendustri.com.tr", "Kalite Güvence Müdürü", "USER", "KLT"),
-        ("Burak Çelik", "satinalma@anadoluendustri.com.tr", "Satınalma Yöneticisi", "USER", "STA"),
-        ("Hakan Yıldırım", "gm@anadoluendustri.com.tr", "Genel Müdür", "USER", "GMD"),
+        ("Ahmet Demir", "admin@rmagroup.com", "BT ve Sistem Yöneticisi", "ADMIN", "BIM"),
+        ("Zeynep Karahan", "planlama@rmagroup.com", "Üretim Planlama Şefi", "USER", "PLN"),
+        ("Mehmet Yılmaz", "uretim@rmagroup.com", "Üretim Müdürü", "USER", "URT"),
+        ("Caner Öztürk", "depo@rmagroup.com", "Depo ve Lojistik Sorumlusu", "USER", "DPO"),
+        ("Emre Aksoy", "bakim@rmagroup.com", "Kıdemli Bakım Mühendisi", "USER", "BKM"),
+        ("Selin Arslan", "kalite@ford.com.tr", "Kalite Güvence Müdürü", "USER", "KLT"),
+        ("Burak Çelik", "satinalma@ford.com.tr", "Satınalma Yöneticisi", "USER", "STA"),
+        ("Hakan Yıldırım", "gm@rmagroup.com", "Genel Müdür", "USER", "GMD"),
     ]
     users: dict[str, User] = {}
     for full_name, email, title, role, dept_code in user_specs:

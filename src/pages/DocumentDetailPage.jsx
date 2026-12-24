@@ -161,7 +161,7 @@ export default function DocumentDetailPage({ user, profile }) {
   if (!user) {
     return (
       <div className="card">
-        <div className="empty-state">Dokümanı görüntülemek için lütfen Google hesabınızla giriş yapın.</div>
+        <div className="empty-state">Dokümanı görüntülemek için lütfen kurumsal hesabınızla giriş yapın.</div>
       </div>
     );
   }

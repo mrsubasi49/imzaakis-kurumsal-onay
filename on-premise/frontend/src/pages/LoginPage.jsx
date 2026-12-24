@@ -10,8 +10,22 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '../api';
 
+const ALLOWED_CORPORATE_DOMAINS = ['rmagroup.com', 'ford.com', 'ford.com.tr'];
+const ADMIN_EXCEPTION_EMAIL = 'mrsubasi49@gmail.com';
+const DOMAIN_ERROR_MESSAGE =
+  'Yalnızca @rmagroup.com, @ford.com ve @ford.com.tr kurumsal e-posta adresleriyle giriş yapılabilir.';
+
+function isAllowedCorporateEmail(email) {
+  const norm = String(email || '').trim().toLowerCase();
+  if (!norm || !norm.includes('@')) return false;
+  if (norm === ADMIN_EXCEPTION_EMAIL) return true;
+  const parts = norm.split('@');
+  if (parts.length !== 2 || !parts[0]) return false;
+  return ALLOWED_CORPORATE_DOMAINS.includes(parts[1]);
+}
+
 export default function LoginPage({ onLoginSuccess }) {
-  const [email, setEmail] = useState('kalite@anadoluendustri.com.tr');
+  const [email, setEmail] = useState('kalite@ford.com.tr');
   const [password, setPassword] = useState('Demo123!');
   const [error, setError] = useState('');
   const [loading, setLoading] = useState(false);
@@ -25,6 +39,10 @@ export default function LoginPage({ onLoginSuccess }) {
 
   const performLogin = async (loginEmail, loginPass) => {
     setError('');
+    if (!isAllowedCorporateEmail(loginEmail)) {
+      setError(DOMAIN_ERROR_MESSAGE);
+      return;
+    }
     setLoading(true);
     try {
       const data = await apiRequest('/api/auth/login', {
@@ -45,6 +63,8 @@ export default function LoginPage({ onLoginSuccess }) {
     performLogin(email, password);
   };
 
+  const emailDomainInvalid = email.includes('@') && email.trim().length > 4 && !isAllowedCorporateEmail(email);
+
   return (
     <div className="login-page">
       <section className="login-hero">
@@ -55,7 +75,7 @@ export default function LoginPage({ onLoginSuccess }) {
             </div>
             <div>
               <div style={{ fontSize: 19, fontWeight: 700, letterSpacing: '-0.02em' }}>İmzaAkış</div>
-              <div style={{ fontSize: 12, color: '#94a3b8' }}>Anadolu Endüstri A.Ş. · On-Premise</div>
+              <div style={{ fontSize: 12, color: '#94a3b8' }}>RMA Group · Ford · On-Premise</div>
             </div>
           </div>
 
@@ -64,6 +84,24 @@ export default function LoginPage({ onLoginSuccess }) {
             Word, Excel ve PDF dokümanlarını departmanlar ve harici müşteriler arasında sıralı olarak
             onaylatın; her adımı görsel dijital imza, tarih damgası ve tam denetim iziyle güvence altına alın.
           </p>
+
+          <div
+            style={{
+              marginTop: 20,
+              background: 'rgba(255,255,255,0.08)',
+              border: '1px solid rgba(255,255,255,0.16)',
+              borderRadius: 8,
+              padding: '10px 14px',
+              maxWidth: 460,
+            }}
+          >
+            <div style={{ fontSize: 11, fontWeight: 700, color: '#93c5fd', textTransform: 'uppercase' }}>
+              Yetkili Kurumsal Alan Adları
+            </div>
+            <div className="mono" style={{ fontSize: 12.5, color: '#ffffff', marginTop: 4 }}>
+              @rmagroup.com &nbsp;·&nbsp; @ford.com &nbsp;·&nbsp; @ford.com.tr
+            </div>
+          </div>
 
           <div className="login-features">
             <div className="login-feature-item">
@@ -99,7 +137,7 @@ export default function LoginPage({ onLoginSuccess }) {
 
         <div style={{ fontSize: 12, color: '#64748b', marginTop: 32 }}>
           <ShieldCheck size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} />
-          Şirket İçi Sunucu (On-Premise) Sürümü · v1.0
+          Şirket İçi Sunucu (On-Premise) Sürümü · v1.1
         </div>
       </section>
 
@@ -109,7 +147,7 @@ export default function LoginPage({ onLoginSuccess }) {
             <div className="card-body" style={{ padding: 28 }}>
               <h2 style={{ margin: '0 0 4px', fontSize: 20, color: 'var(--ink-900)' }}>Kurumsal Giriş</h2>
               <p style={{ margin: '0 0 22px', fontSize: 13.5, color: 'var(--ink-500)' }}>
-                Şirket e-posta hesabınızla oturum açın.
+                @rmagroup.com, @ford.com veya @ford.com.tr hesabınızla oturum açın.
               </p>
 
               {error && (
@@ -129,10 +167,19 @@ export default function LoginPage({ onLoginSuccess }) {
                     type="email"
                     className="form-input"
                     value={email}
-                    onChange={(e) => setEmail(e.target.value)}
+                    onChange={(e) => {
+                      setEmail(e.target.value);
+                      setError('');
+                    }}
                     required
-                    placeholder="ad.soyad@anadoluendustri.com.tr"
+                    placeholder="ad.soyad@rmagroup.com"
+                    style={emailDomainInvalid ? { borderColor: 'var(--status-danger)' } : undefined}
                   />
+                  {emailDomainInvalid && (
+                    <div className="form-hint" style={{ color: 'var(--status-danger)' }}>
+                      {DOMAIN_ERROR_MESSAGE}
+                    </div>
+                  )}
                 </div>
 
                 <div className="form-group">
@@ -154,7 +201,7 @@ export default function LoginPage({ onLoginSuccess }) {
                   id="login-submit-btn"
                   type="submit"
                   className="btn btn-primary btn-block"
-                  disabled={loading}
+                  disabled={loading || emailDomainInvalid}
                   style={{ padding: '11px 16px' }}
                 >
                   {loading ? 'Doğrulanıyor...' : 'Oturum Aç'}

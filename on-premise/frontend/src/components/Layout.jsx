@@ -159,7 +159,7 @@ export default function Layout({ user, stats, onLogout, children }) {
               <Menu size={18} />
             </button>
             <span style={{ fontWeight: 600, color: 'var(--ink-800)', fontSize: 13.5 }}>
-              Anadolu Endüstri A.Ş.
+              RMA Group · Ford
             </span>
             <span className="badge badge-neutral" style={{ fontSize: 11 }}>
               On-Premise Kurumsal Portal

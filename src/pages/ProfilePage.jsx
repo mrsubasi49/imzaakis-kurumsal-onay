@@ -16,7 +16,7 @@ export default function ProfilePage({ user, profile, departments }) {
   if (!user) {
     return (
       <div className="card">
-        <div className="empty-state">Profil ve kayıtlı imza ayarlarınız için Google hesabınızla giriş yapın.</div>
+        <div className="empty-state">Profil ve kayıtlı imza ayarlarınız için kurumsal hesabınızla giriş yapın.</div>
       </div>
     );
   }

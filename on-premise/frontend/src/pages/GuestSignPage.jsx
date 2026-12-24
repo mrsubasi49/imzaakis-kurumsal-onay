@@ -95,7 +95,7 @@ export default function GuestSignPage() {
           <div>
             <div style={{ fontWeight: 700, fontSize: 16 }}>İmzaAkış · Harici Müşteri Onay Portalı</div>
             <div style={{ fontSize: 12, color: '#94a3b8' }}>
-              Anadolu Endüstri A.Ş. · Tek Kullanımlık Şifreli Misafir Erişimi
+              RMA Group · Ford · Tek Kullanımlık Şifreli Misafir Erişimi
             </div>
           </div>
         </div>
