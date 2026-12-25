@@ -665,7 +665,7 @@ app.post('/api/bootstrap', requireFirebaseAuth, async (req, res) => {
 
     if (myDocsSnap.empty) {
       const baseUrl = getBaseUrl(req);
-      // Sample 1: Waiting for signed-in user -> Harici Müşteri (Murat Kaya) -> Signed-in user (Final GM)
+      // Sample 1: Waiting for signed-in user -> Harici Müşteri (Muhammed Subaşı) -> Signed-in user (Final GM)
       const doc1Ref = db.collection('documents').doc();
       const basePdf1 = await generateSampleCorporatePdf({
         companyName: COMPANY_NAME,
@@ -680,7 +680,7 @@ app.post('/api/bootstrap', requireFirebaseAuth, async (req, res) => {
           },
           {
             h: '2. Sıralı Onay Planı',
-            p: '1. Adım Kalite onayı tamamlandıktan sonra 2. Adım Harici Müşteri (Murat Kaya · Yıldız Otomotiv A.Ş.) için şifreli Magic Link üretilir; müşteri onayı ardından nihai onay ile belge SHA-256 mührüyle kilitlenir.',
+            p: '1. Adım Kalite onayı tamamlandıktan sonra 2. Adım Harici Müşteri (Muhammed Subaşı · RMA Group) için şifreli Magic Link üretilir; müşteri onayı ardından nihai onay ile belge SHA-256 mührüyle kilitlenir.',
           },
         ],
         table: {
@@ -709,7 +709,7 @@ app.post('/api/bootstrap', requireFirebaseAuth, async (req, res) => {
         ownerEmail: req.user.email,
         ownerDepartment: profile.departmentName || 'Kalite',
         participantUids: [req.user.uid],
-        participantEmails: [req.user.email, 'murat.kaya@yildizotomotiv.com.tr'],
+        participantEmails: Array.from(new Set([req.user.email, 'muhammed.subasi@rmagroup.com'])),
         steps: [
           {
             stepOrder: 1,
@@ -735,11 +735,11 @@ app.post('/api/bootstrap', requireFirebaseAuth, async (req, res) => {
             stepOrder: 2,
             stepType: 'EXTERNAL_CUSTOMER',
             departmentId: '',
-            departmentName: 'Müşteri · Yıldız Otomotiv A.Ş.',
+            departmentName: 'Müşteri · RMA Group',
             approverUid: '',
-            approverName: 'Murat Kaya',
-            approverTitle: 'Tedarikçi Kalite Lideri',
-            approverEmail: 'murat.kaya@yildizotomotiv.com.tr',
+            approverName: 'Muhammed Subaşı',
+            approverTitle: 'Müşteri Yetkilisi',
+            approverEmail: 'muhammed.subasi@rmagroup.com',
             status: 'WAITING',
             hasMagicLink: false,
             tokenExpiresAt: '',
@@ -793,14 +793,14 @@ app.post('/api/bootstrap', requireFirebaseAuth, async (req, res) => {
       await savePdfToFirestore(doc1Ref.id, 'current', cur1);
       await doc1Ref.set(doc1Data);
 
-      // Sample 2: Active External Customer Magic Link right away (Elif Şahin · Ege Makina)
+      // Sample 2: Active External Customer Magic Link right away (Muhammed Subaşı · RMA Group)
       const doc2Ref = db.collection('documents').doc();
       const basePdf2 = await generateSampleCorporatePdf({
         companyName: COMPANY_NAME,
         docCode: 'DOK-2026-0002',
         title: 'Müşteri İlk Numune (PPAP) ve Sevkiyat Kabul Protokolü',
         department: 'Üretim',
-        subtitle: 'Ege Makina Sanayi A.Ş. için hazırlanan PPAP Seviye-3 numune kabul dokümanı.',
+        subtitle: 'RMA Group için hazırlanan PPAP Seviye-3 numune kabul dokümanı.',
         sections: [
           {
             h: '1. Test ve Kabul Özeti',
@@ -833,17 +833,17 @@ app.post('/api/bootstrap', requireFirebaseAuth, async (req, res) => {
         ownerEmail: req.user.email,
         ownerDepartment: profile.departmentName || 'Üretim',
         participantUids: [req.user.uid],
-        participantEmails: [req.user.email, 'elif.sahin@egemakina.com.tr'],
+        participantEmails: Array.from(new Set([req.user.email, 'muhammed.subasi@rmagroup.com'])),
         steps: [
           {
             stepOrder: 1,
             stepType: 'EXTERNAL_CUSTOMER',
             departmentId: '',
-            departmentName: 'Müşteri · Ege Makina Sanayi A.Ş.',
+            departmentName: 'Müşteri · RMA Group',
             approverUid: '',
-            approverName: 'Elif Şahin',
-            approverTitle: 'Satınalma ve Kalite Direktörü',
-            approverEmail: 'elif.sahin@egemakina.com.tr',
+            approverName: 'Muhammed Subaşı',
+            approverTitle: 'Müşteri Yetkilisi',
+            approverEmail: 'muhammed.subasi@rmagroup.com',
             status: 'WAITING',
             hasMagicLink: false,
             tokenExpiresAt: '',
@@ -895,6 +895,59 @@ app.post('/api/bootstrap', requireFirebaseAuth, async (req, res) => {
       const { pdfBuffer: cur2 } = await mergeBaseAndApprovalPdf(basePdf2, doc2Data, COMPANY_NAME);
       await savePdfToFirestore(doc2Ref.id, 'current', cur2);
       await doc2Ref.set(doc2Data);
+    } else {
+      // Idempotent migration: update previously seeded sample external customer emails to muhammed.subasi@rmagroup.com
+      const legacyEmails = new Set(['murat.kaya@yildizotomotiv.com.tr', 'elif.sahin@egemakina.com.tr']);
+      const ownedDocsSnap = await db.collection('documents').where('ownerId', '==', req.user.uid).get();
+      const baseUrl = getBaseUrl(req);
+      for (const dSnap of ownedDocsSnap.docs) {
+        const dData = dSnap.data();
+        if (dData.status !== 'IN_PROGRESS') continue;
+        if (dData.docCode !== 'DOK-2026-0001' && dData.docCode !== 'DOK-2026-0002') continue;
+        let changed = false;
+        let reactivateStep = null;
+        for (const s of dData.steps || []) {
+          if (
+            s.stepType === 'EXTERNAL_CUSTOMER' &&
+            (s.status === 'WAITING' || s.status === 'ACTIVE') &&
+            legacyEmails.has(String(s.approverEmail || '').toLowerCase())
+          ) {
+            s.approverName = 'Muhammed Subaşı';
+            s.approverEmail = 'muhammed.subasi@rmagroup.com';
+            s.approverTitle = 'Müşteri Yetkilisi';
+            s.departmentName = 'Müşteri · RMA Group';
+            changed = true;
+            if (s.status === 'ACTIVE') reactivateStep = s;
+          }
+        }
+        if (changed) {
+          dData.participantEmails = Array.from(
+            new Set(
+              (dData.participantEmails || [])
+                .map((e) => (legacyEmails.has(String(e).toLowerCase()) ? 'muhammed.subasi@rmagroup.com' : e))
+                .concat(['muhammed.subasi@rmagroup.com'])
+            )
+          );
+          dData.updatedAt = nowIso();
+          if (reactivateStep) {
+            await activateStep({ docId: dSnap.id, docData: dData, step: reactivateStep, baseUrl });
+          }
+          const basePdf = await readPdfFromFirestore(dSnap.id, 'base');
+          if (basePdf) {
+            const { pdfBuffer } = await mergeBaseAndApprovalPdf(basePdf, dData, COMPANY_NAME);
+            await savePdfToFirestore(dSnap.id, 'current', pdfBuffer);
+          }
+          await dSnap.ref.set(dData);
+          const logsSnap = await db.collection('auditLogs').where('documentId', '==', dSnap.id).get();
+          if (!logsSnap.empty) {
+            const b = db.batch();
+            for (const l of logsSnap.docs) {
+              b.update(l.ref, { participantEmails: dData.participantEmails });
+            }
+            await b.commit();
+          }
+        }
+      }
     }
 
     return res.json({ profile });

@@ -88,10 +88,10 @@ export default function NewDocumentPage({ user, profile, departments }) {
       {
         uid: crypto.randomUUID(),
         stepType: 'EXTERNAL_CUSTOMER',
-        customerCompany: '',
-        approverName: '',
+        customerCompany: 'RMA Group',
+        approverName: 'Muhammed Subaşı',
         approverTitle: 'Müşteri Yetkilisi',
-        approverEmail: '',
+        approverEmail: 'muhammed.subasi@rmagroup.com',
       },
     ]);
   };
@@ -508,7 +508,7 @@ export default function NewDocumentPage({ user, profile, departments }) {
                               required
                               value={step.approverName}
                               onChange={(e) => updateStep(step.uid, { approverName: e.target.value })}
-                              placeholder="Örn: Murat Kaya"
+                              placeholder="Örn: Muhammed Subaşı"
                             />
                           </div>
                           <div className="form-group">
@@ -519,7 +519,7 @@ export default function NewDocumentPage({ user, profile, departments }) {
                               required
                               value={step.approverEmail}
                               onChange={(e) => updateStep(step.uid, { approverEmail: e.target.value })}
-                              placeholder="yetkili@musterifirma.com.tr"
+                              placeholder="muhammed.subasi@rmagroup.com"
                             />
                             <div className="form-hint">
                               Harici müşteri adımı tüm e-posta alan adlarına açıktır (Magic Link ile erişim).
@@ -534,7 +534,7 @@ export default function NewDocumentPage({ user, profile, departments }) {
                               className="form-input"
                               value={step.customerCompany}
                               onChange={(e) => updateStep(step.uid, { customerCompany: e.target.value })}
-                              placeholder="Örn: Yıldız Otomotiv A.Ş."
+                              placeholder="Örn: RMA Group"
                             />
                           </div>
                           <div className="form-group">
